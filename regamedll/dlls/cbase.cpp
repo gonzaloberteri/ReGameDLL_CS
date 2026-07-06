@@ -1,4 +1,5 @@
 #include "precompiled.h"
+#include "phys_box3d.h"
 
 DLL_FUNCTIONS gFunctionTable =
 {
@@ -1369,6 +1370,10 @@ VectorRef CBaseEntity::__API_HOOK(FireBullets3)(VectorRef vecSrc, VectorRef vecD
 		gpGlobals->trace_flags = FTRACE_BULLET;
 #endif
 		UTIL_TraceLine(vecSrc, vecEnd, dont_ignore_monsters, ENT(pev), &tr);
+
+		// Dropped-weapon physics props are SOLID_TRIGGER, so the trace above passes
+		// through them; shove any the bullet segment crosses (clamped to the hit).
+		Phys_TraceShot(vecSrc, tr.vecEndPos, vecDir, (float)iDamage);
 
 		if (TheBots && tr.flFraction != 1.0f)
 		{

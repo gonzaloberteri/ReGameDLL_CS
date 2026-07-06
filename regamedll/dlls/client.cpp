@@ -1,4 +1,5 @@
 #include "precompiled.h"
+#include "phys_box3d.h"
 
 int gmsgWeapPickup = 0;
 int gmsgHudText = 0;
@@ -3917,6 +3918,10 @@ void EXT_FUNC ParmsChangeLevel()
 
 void EXT_FUNC StartFrame()
 {
+	// Advance the box3d rigid-body sim for dropped items. Kept above the
+	// IsGameOver() early-out so props keep settling after the round ends.
+	Phys_RunFrame();
+
 	if (g_pGameRules)
 	{
 		g_pGameRules->Think();

@@ -151,6 +151,43 @@ if (CCACHE_FOUND)
     set(ENV{CCACHE_SLOPPINESS} pch_defines,time_macros)
 endif ()
 
+#----------------------------------------
+# box3d rigid-body physics for dropped items (https://github.com/erincatto/box3d)
+# Built as a self-contained C17 static lib so it does not inherit regamedll's
+# C++ flags (-fno-exceptions etc.). SIMD is disabled to stay arch-agnostic across
+# the 32/64-bit Windows/Linux/PSVita presets; a handful of props is cheap anyway.
+#----------------------------------------
+set(BOX3D_DIR "" CACHE PATH "Path to the box3d source tree (auto-detected if empty).")
+if (NOT BOX3D_DIR)
+	foreach (cand
+		"${CMAKE_SOURCE_DIR}/3rdparty/box3d"
+		"${PROJECT_SOURCE_DIR}/../dep/box3d")
+		if (EXISTS "${cand}/include/box3d/box3d.h")
+			set(BOX3D_DIR "${cand}")
+			break()
+		endif()
+	endforeach()
+endif()
+
+set(HAVE_BOX3D OFF)
+if (BOX3D_DIR AND EXISTS "${BOX3D_DIR}/include/box3d/box3d.h" AND NOT VITA)
+	file(GLOB BOX3D_SRC CONFIGURE_DEPENDS "${BOX3D_DIR}/src/*.c")
+	add_library(box3d STATIC ${BOX3D_SRC})
+	set_target_properties(box3d PROPERTIES
+		C_STANDARD 17
+		C_STANDARD_REQUIRED YES
+		C_EXTENSIONS YES
+		POSITION_INDEPENDENT_CODE ON)
+	target_compile_definitions(box3d PRIVATE BOX3D_DISABLE_SIMD)
+	target_include_directories(box3d
+		PUBLIC  "${BOX3D_DIR}/include"
+		PRIVATE "${BOX3D_DIR}/src")
+	set(HAVE_BOX3D ON)
+	message(STATUS "regamedll: box3d drop physics ENABLED (${BOX3D_DIR})")
+else()
+	message(STATUS "regamedll: box3d not found, drop physics disabled")
+endif()
+
 set(PROJECT_SRC_DIR
 	"${PROJECT_SOURCE_DIR}"
 	"${PROJECT_SOURCE_DIR}/engine"
@@ -259,6 +296,7 @@ set(GAMEDLL_SRCS
 	"dlls/weapons.cpp"
 	"dlls/weapontype.cpp"
 	"dlls/world.cpp"
+	"dlls/phys_box3d.cpp"
 	"dlls/API/CAPI_Impl.cpp"
 	"dlls/API/CSEntity.cpp"
 	"dlls/API/CSPlayer.cpp"
@@ -424,6 +462,12 @@ elseif (USE_LEGACY_LIBC)
 endif()
 
 target_link_libraries(regamedll PRIVATE ${LINK_LIBS})
+
+if (HAVE_BOX3D)
+	target_compile_definitions(regamedll PRIVATE REGAMEDLL_BOX3D)
+	target_include_directories(regamedll PRIVATE "${BOX3D_DIR}/include")
+	target_link_libraries(regamedll PRIVATE box3d)
+endif()
 
 if (USE_STATIC_LIBSTDC)
 	target_compile_definitions(regamedll PRIVATE BUILD_STATIC_LIBSTDC)

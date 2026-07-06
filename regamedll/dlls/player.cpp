@@ -27,6 +27,7 @@
 */
 
 #include "precompiled.h"
+#include "phys_box3d.h"
 
 BOOL gInitHUD = TRUE;
 
@@ -1382,9 +1383,12 @@ CWeaponBox *EXT_FUNC __API_HOOK(CreateWeaponBox)(CBasePlayerItem *pItem, CBasePl
 
 	if (pWeaponBox)
 	{
-		// don't let weaponbox tilt.
-		pWeaponBox->pev->angles.x = 0;
-		pWeaponBox->pev->angles.z = 0;
+		// don't let weaponbox tilt (physics props tumble freely instead).
+		if (!Phys_Enabled())
+		{
+			pWeaponBox->pev->angles.x = 0;
+			pWeaponBox->pev->angles.z = 0;
+		}
 		pWeaponBox->pev->velocity = velocity;
 		pWeaponBox->SetThink(&CWeaponBox::Kill);
 		pWeaponBox->pev->nextthink = gpGlobals->time + lifeTime;
@@ -1439,6 +1443,9 @@ CWeaponBox *EXT_FUNC __API_HOOK(CreateWeaponBox)(CBasePlayerItem *pItem, CBasePl
 		}
 
 		pWeaponBox->SetModel(modelName);
+
+		// Hand the dropped item to the box3d rigid-body sim (no-op if disabled).
+		Phys_CreateProp(pWeaponBox, velocity);
 	}
 
 	return pWeaponBox;
@@ -3530,14 +3537,23 @@ LINK_HOOK_CLASS_CHAIN(CGrenade *, CBasePlayer, ThrowGrenade, (CBasePlayerWeapon 
 
 CGrenade *CBasePlayer::__API_HOOK(ThrowGrenade)(CBasePlayerWeapon *pWeapon, VectorRef vecSrc, VectorRef vecThrow, float time, unsigned short usEvent)
 {
+	CGrenade *pGrenade = nullptr;
+
 	switch (pWeapon->m_iId)
 	{
-	case WEAPON_HEGRENADE:    return CGrenade::ShootTimed2(pev, vecSrc, vecThrow, time, m_iTeam, usEvent);
-	case WEAPON_FLASHBANG:    return CGrenade::ShootTimed(pev, vecSrc, vecThrow, time);
+	case WEAPON_HEGRENADE:    pGrenade = CGrenade::ShootTimed2(pev, vecSrc, vecThrow, time, m_iTeam, usEvent); break;
+	case WEAPON_FLASHBANG:    pGrenade = CGrenade::ShootTimed(pev, vecSrc, vecThrow, time); break;
 	case WEAPON_SMOKEGRENADE: return CGrenade::ShootSmokeGrenade(pev, vecSrc, vecThrow, time, usEvent);
 	}
 
-	return nullptr;
+	// mp_dropphysics 2: let timed grenades tumble as box3d rigid bodies. They
+	// still detonate on their own think timer, so gameplay timing is unchanged.
+	// Smoke is deliberately excluded: it emits based on pev->velocity, which the
+	// physics driver zeroes.
+	if (pGrenade && Phys_GrenadesEnabled())
+		Phys_CreateProp(pGrenade, pGrenade->pev->velocity);
+
+	return pGrenade;
 }
 
 LINK_HOOK_CLASS_VOID_CHAIN(CBasePlayer, AddAccount, (int amount, RewardType type, bool bTrackChange), amount, type, bTrackChange)
@@ -8402,7 +8418,10 @@ CBaseEntity *EXT_FUNC CBasePlayer::__API_HOOK(DropPlayerItem)(const char *pszIte
 #endif
 
 		g_pGameRules->GetNextBestWeapon(this, pWeapon);
-		UTIL_MakeVectors(pev->angles);
+		// With drop physics on, throw the gun where the player is actually aiming
+		// (full view pitch) instead of flat-forward off the reduced model pitch, so
+		// looking up lobs it into the air.
+		UTIL_MakeVectors(Phys_Enabled() ? pev->v_angle : pev->angles);
 
 #ifndef REGAMEDLL_FIXES
 		if (pWeapon->iItemSlot() == PRIMARY_WEAPON_SLOT)
